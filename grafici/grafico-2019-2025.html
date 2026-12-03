@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Dal 2019 il divario tra donne e uomini non si è ridotto</title>
+    <style>
+      body { margin: 0; background: #fff; color: #222;
+        font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+      figure { max-width: 960px; margin: 36px auto; padding: 0 16px; }
+      figure h2 { text-align: center; font-size: 1.4rem; line-height: 1.25; margin: 0 0 6px; }
+      figure .sub { text-align: center; margin: 0 auto 14px; max-width: 700px; font-size: 0.95rem; color: #333; }
+      figcaption { text-align: center; margin-top: 10px; font-size: 0.8rem; color: #333; line-height: 1.5; }
+      .chart { position: relative; }
+      .chart svg { display: block; width: 100%; height: auto; }
+      .tooltip { position: absolute; pointer-events: none; display: none; z-index: 5; max-width: 250px;
+        padding: 10px 14px 11px; background: #fff; border: 1px solid #ccc; border-radius: 8px;
+        box-shadow: 0 4px 14px rgba(0,0,0,.2); font-size: .82rem; line-height: 1.45; color: #222; }
+      .tooltip .t-gen { font-size: .72rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #8E3B46; }
+      .tooltip .t-ind { font-size: .95rem; font-weight: 700; margin: 1px 0 1px; }
+      .tooltip .t-area { color: #333; margin-bottom: 4px; }
+      .tooltip .sw { display: inline-block; width: 10px; height: 10px; margin-right: 6px; }
+      .tooltip .t-val { margin-top: 7px; padding-top: 7px; border-top: 1px solid #e3e3e3; }
+      .tooltip .t-note { margin-top: 5px; font-size: .75rem; color: #444; }
+    </style>
+  </head>
+  <body>
+    <figure>
+      <h2>Dal 2019 il divario tra donne e uomini non si è ridotto</h2>
+      <p class="sub">
+        Dal 2019, anno in cui è stato approvato il Piano della «medicina di genere», lo svantaggio delle donne rispetto agli uomini non è diminuito. Italia e Isole, 2016-2025.
+      </p>
+      <div id="chart" class="chart"></div>
+      <figcaption>
+        <i>Anni in buona salute e salute mentale:</i> uomini − donne (valori più alti = meglio). <i>Multicronicità e limitazioni
+        gravi:</i> donne − uomini (valori più alti = peggio). 
+        Linea tratteggiata: 2019, anno di approvazione del Piano. Fascia grigia: 2020-2021, anni della pandemia.
+        Dati 2025 provvisori.<br />
+        Fonte: elaborazione su dati Istat, Rapporto BES 2026.
+      </figcaption>
+    </figure>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+    <script>
+      (function () {
+        const years = d3.range(2016, 2026);
+        const panels = [{"title": "Anni in buona salute", "area": "Italia", "unit": "anni", "F": [57.7, 57.8, 57.6, 57.6, 60.1, 59.3, 59.1, 57.9, 56.6, 58.0], "M": [59.9, 59.8, 59.4, 59.8, 61.9, 61.9, 61.2, 60.5, 59.8, 60.2]}, {"title": "Salute mentale", "area": "Italia", "unit": "punti", "F": [66.3, 65.9, 66.2, 66.6, 66.5, 66.0, 67.0, 66.6, 66.5, 66.7], "M": [69.9, 69.2, 69.6, 70.3, 71.2, 70.9, 71.0, 70.9, 70.9, 70.8]}, {"title": "Multicronicità 75+", "area": "Italia", "unit": "p.p.", "F": [57.0, 57.3, 58.2, 55.1, 55.0, 52.4, 54.7, 52.9, 55.5, 53.4], "M": [41.8, 41.5, 39.9, 41.1, 39.8, 40.9, 40.9, 38.3, 39.8, 38.5]}, {"title": "Anni in buona salute", "area": "Isole", "unit": "anni", "F": [55.0, 54.9, 55.5, 54.9, 57.6, 57.4, 56.9, 55.2, 54.1, 54.2], "M": [58.7, 56.3, 57.4, 56.4, 60.0, 60.1, 59.0, 57.2, 58.1, 58.1]}];
+        const LINE = "#8E3B46";
+        const loc = d3.formatLocale({ decimal: ",", thousands: ".", grouping: [3], currency: ["", "€"] });
+        const f1 = loc.format(".1f");
+        const fs = loc.format("+.1f");
+        const U = {
+          anni: { val: " anni", gap: " anni", desc: "uomini − donne, anni", sign: 1 },
+          punti: { val: " punti", gap: " punti", desc: "uomini − donne, punti", sign: 1 },
+          "p.p.": { val: "%", gap: " p.p.", desc: "donne − uomini, p.p.", sign: -1 },
+        };
+        panels.forEach((p) => {
+          const u = U[p.unit];
+          p.gap = p.F.map((f, i) => Math.round((u.sign * (p.M[i] - f)) * 10) / 10);
+          p.ymax = 2 * Math.ceil((d3.max(p.gap) * 1.12) / 2);
+        });
+
+        const el = document.getElementById("chart");
+        const host = d3.select(el).append("div");
+        const tip = d3.select(el).append("div").attr("class", "tooltip");
+
+        function draw() {
+          host.selectAll("*").remove();
+          const W = Math.min(960, el.clientWidth || 960);
+          const cols = W >= 520 ? 2 : 1;
+          const gapX = 26, panelH = 215;
+          const pw = (W - (cols - 1) * gapX) / cols;
+          const rows = Math.ceil(panels.length / cols);
+          const H = rows * panelH + 6;
+          const small = pw < 230;
+
+          const svg = host.append("svg").attr("viewBox", `0 0 ${W} ${H}`).attr("role", "img")
+            .attr("aria-label", "Divario tra donne e uomini in anni in buona salute, salute mentale e multicronicità, 2016-2025");
+
+          panels.forEach((p, k) => {
+            const u = U[p.unit];
+            const px = (k % cols) * (pw + gapX), py = Math.floor(k / cols) * panelH;
+            const g = svg.append("g").attr("transform", `translate(${px},${py})`);
+            const mL = 30, mR = 14, top = 58, ih = 110;
+            const iw = pw - mL - mR;
+            const x = d3.scaleLinear().domain([2016, 2025]).range([0, iw]);
+            const y = d3.scaleLinear().domain([0, p.ymax]).range([ih, 0]);
+
+            g.append("text").attr("x", 0).attr("y", 14).attr("fill", "#111")
+              .style("font-size", "14px").style("font-weight", 700).text(p.title);
+            g.append("text").attr("x", 0).attr("y", 31).attr("fill", "#333")
+              .style("font-size", "11.5px").text(`${p.area} · ${u.desc}`);
+
+            const c = g.append("g").attr("transform", `translate(${mL},${top})`);
+            c.append("rect").attr("x", x(2019.6)).attr("width", x(2021.4) - x(2019.6))
+              .attr("y", 0).attr("height", ih).attr("fill", "#ececec");
+
+            const ticks = [0, p.ymax / 2, p.ymax];
+            ticks.forEach((t) => {
+              c.append("line").attr("x1", 0).attr("x2", iw).attr("y1", y(t)).attr("y2", y(t))
+                .attr("stroke", t === 0 ? "#444" : "#e3e3e3").attr("stroke-width", t === 0 ? 1.2 : 1);
+              c.append("text").attr("x", -6).attr("y", y(t)).attr("dy", "0.35em").attr("text-anchor", "end")
+                .attr("fill", "#222").style("font-size", "11px").text(t);
+            });
+            [2016, 2019, 2022, 2025].forEach((yr) => {
+              c.append("text").attr("x", x(yr)).attr("y", ih + 17).attr("text-anchor", "middle")
+                .attr("fill", "#222").style("font-size", "11px")
+                .text(small ? "’" + String(yr).slice(2) : yr);
+            });
+
+            c.append("line").attr("x1", x(2019)).attr("x2", x(2019)).attr("y1", -6).attr("y2", ih)
+              .attr("stroke", "#111").attr("stroke-width", 1.2).attr("stroke-dasharray", "4 3");
+
+            const line = d3.line().x((d, i) => x(years[i])).y((d) => y(d));
+            c.append("path").datum(p.gap).attr("d", line).attr("fill", "none")
+              .attr("stroke", LINE).attr("stroke-width", 2.5).attr("stroke-linejoin", "round");
+            const dots = c.selectAll("circle.d").data(p.gap).join("circle").attr("class", "d")
+              .attr("cx", (d, i) => x(years[i])).attr("cy", (d) => y(d)).attr("r", 3.2)
+              .attr("fill", LINE).attr("stroke", "#fff").attr("stroke-width", 1.2);
+
+            [2019, 2025].forEach((yr) => {
+              const i = years.indexOf(yr);
+              c.append("circle").attr("cx", x(yr)).attr("cy", y(p.gap[i])).attr("r", 5.5)
+                .attr("fill", LINE).attr("stroke", "#fff").attr("stroke-width", 1.5);
+              c.append("text").attr("x", yr === 2025 ? x(yr) + 8 : x(yr)).attr("y", y(p.gap[i]) - 11)
+                .attr("text-anchor", yr === 2025 ? "end" : "middle").attr("fill", "#111")
+                .style("font-size", "12.5px").style("font-weight", 700)
+                .style("paint-order", "stroke").attr("stroke", "#fff").attr("stroke-width", 3)
+                .text(f1(p.gap[i]));
+            });
+
+            const guide = c.append("line").attr("y1", 0).attr("y2", ih).attr("stroke", "#555")
+              .attr("stroke-width", 1).style("display", "none");
+            const hl = c.append("circle").attr("r", 6.5).attr("fill", LINE).attr("stroke", "#222")
+              .attr("stroke-width", 1.5).style("display", "none");
+
+            function show(event) {
+              const [mx] = d3.pointer(event, c.node());
+              const i = Math.max(0, Math.min(years.length - 1, Math.round(x.invert(mx) - 2016)));
+              guide.style("display", null).attr("x1", x(years[i])).attr("x2", x(years[i]));
+              hl.style("display", null).attr("cx", x(years[i])).attr("cy", y(p.gap[i]));
+              tip.html(
+  `<div class="t-gen">${years[i]}</div>` +
+  `<div class="t-ind">${p.title}</div>` +
+  `<div class="t-area">${p.area}</div>` +
+  `<div class="t-val">Svantaggio delle donne: <b>${fs(p.gap[i]).replace("-", "−")}</b>${u.gap}</div>`
+).style("display", "block");
+              const [tx, ty] = d3.pointer(event, el);
+              const tw = tip.node().offsetWidth, th = tip.node().offsetHeight;
+              const left = Math.max(0, Math.min(tx - tw / 2, W - tw));
+              const above = ty - th - 16 >= 0;
+              tip.style("left", left + "px").style("top", (above ? ty - th - 16 : ty + 22) + "px");
+            }
+            function hide() {
+              guide.style("display", "none"); hl.style("display", "none"); tip.style("display", "none");
+            }
+            c.append("rect").attr("x", 0).attr("y", -8).attr("width", iw).attr("height", ih + 30)
+              .attr("fill", "transparent").style("cursor", "crosshair")
+              .on("pointerenter", show).on("pointermove", show)
+              .on("pointerleave", (e) => { if (e.pointerType !== "touch") hide(); })
+              .on("pointerdown", show);
+          });
+          svg.on("pointerdown", (e) => { if (e.target.tagName !== "rect") tip.style("display", "none"); });
+        }
+
+        let w0 = 0;
+        const run = () => {
+          const nw = el.clientWidth;
+          if (nw !== w0) { w0 = nw; draw(); }
+        };
+        run();
+        new ResizeObserver(run).observe(el);
+      })();
+
+      function sendH() {
+        parent.postMessage({ chartHeight: Math.ceil(document.documentElement.scrollHeight) }, "*");
+      }
+      addEventListener("load", sendH);
+      new ResizeObserver(sendH).observe(document.documentElement);
+      setTimeout(sendH, 300);
+    </script>
+  </body>
+</html>
