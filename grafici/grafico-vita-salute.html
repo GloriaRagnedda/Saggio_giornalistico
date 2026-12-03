@@ -1,0 +1,472 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Le donne vivono più a lungo, ma con meno anni in buona salute</title>
+    <style>
+      :root {
+        --ink: #222;
+        --muted: #666;
+        --bg: #fff;
+        --buona: #2e7d4f;
+        --cattiva: #8E3B46;
+
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font-family:
+          Inter,
+          system-ui,
+          -apple-system,
+          "Segoe UI",
+          Roboto,
+          Helvetica,
+          Arial,
+          sans-serif;
+      }
+      figure {
+        max-width: 960px;
+        margin: 36px auto;
+        padding: 0 16px;
+      }
+      figure h2 {
+        text-align: center;
+        font-size: 1.45rem;
+        line-height: 1.25;
+        margin: 0 0 6px;
+      }
+      figure .sub {
+        text-align: center;
+        margin: 0 0 18px;
+        font-size: 0.95rem;
+        color: var(--muted);
+      }
+      figcaption {
+        text-align: center;
+        margin-top: 12px;
+        font-size: 0.8rem;
+        color: var(--muted);
+        line-height: 1.5;
+      }
+      .chart {
+        position: relative;
+      }
+      .chart svg {
+        display: block;
+        width: 100%;
+        height: auto;
+        overflow: visible;
+      }
+      .bar {
+        cursor: default;
+      }
+      .legend {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 8px 26px;
+        margin-top: 6px;
+        font-size: 0.88rem;
+        color: var(--ink);
+      }
+      .legend .sw {
+        display: inline-block;
+        width: 12px;
+        height: 12px;
+        margin-right: 7px;
+        vertical-align: -1px;
+      }
+      .tooltip {
+        position: absolute;
+        pointer-events: none;
+        display: none;
+        background: #fff;
+        border: 1px solid #ccc;
+        border-radius: 6px;
+        padding: 9px 12px;
+        font-size: 0.82rem;
+        line-height: 1.55;
+        box-shadow: 0 3px 10px rgba(0, 0, 0, 0.18);
+        white-space: nowrap;
+        z-index: 5;
+      }
+      .tooltip .t-title {
+        font-weight: 700;
+        font-size: 0.9rem;
+        margin-bottom: 3px;
+      }
+      .tooltip .sw {
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        margin-right: 6px;
+        vertical-align: 0;
+      }
+      .tooltip .tot {
+        margin-top: 3px;
+        padding-top: 3px;
+        border-top: 1px solid #e3e3e3;
+      }
+    </style>
+  </head>
+  <body>
+    <figure>
+      <h2>Le donne vivono più a lungo, ma con meno anni in buona salute</h2>
+      <p class="sub">
+        Speranza di vita alla nascita, divisa in anni in buona salute e non, per
+        sesso. Italia, 2025 (anni)
+      </p>
+
+      <div id="chart" class="chart"></div>
+
+      <div class="legend">
+        <div>
+          <span class="sw" style="background: var(--buona)"></span>Anni in buona
+          salute
+        </div>
+        <div>
+          <span class="sw" style="background: var(--cattiva)"></span>Anni non in
+          buona salute
+        </div>
+      </div>
+
+      <figcaption>
+        Anni non in buona salute = speranza di vita − anni in buona salute. Dati
+        2025 provvisori. <br />
+        Fonte: elaborazione su dati Istat – Rapporto BES 2026.
+      </figcaption>
+    </figure>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+    <script>
+      (function () {
+        // ---------- Dati e impostazioni ----------
+        const data = [
+          { genere: "Uomini", buona: 60.2, cattiva: 21.5, totale: 81.7 },
+          { genere: "Donne", buona: 58.0, cattiva: 27.7, totale: 85.7 },
+        ];
+        const COL = { buona: "#2e7d4f   ", cattiva: "#8E3B46  " };
+        const TOT_COL = "#333";
+        const RIGHT_LABEL = "Totale (anni)"; // etichetta in alto a destra: da sostituire con il testo definitivo
+        const X_LABEL = "Speranza di vita alla nascita (anni)";
+        const muted = "#666",
+          grid = "#e3e3e3",
+          axisCol = "#888";
+
+        // Formato numerico italiano (virgola decimale)
+        const loc = d3.formatLocale({
+          decimal: ",",
+          thousands: ".",
+          grouping: [3],
+          currency: ["", "€"],
+        });
+        const f1 = loc.format(".1f");
+
+        const el = document.getElementById("chart");
+        const host = d3.select(el).append("div");
+        const tip = d3.select(el).append("div").attr("class", "tooltip");
+
+        const reduceMotion =
+          window.matchMedia &&
+          window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        let animated = false; // l'animazione parte solo la prima volta (non a ogni ridimensionamento)
+
+        function draw() {
+          host.selectAll("*").remove();
+          const W = Math.min(960, el.clientWidth || 960);
+          const narrow = W < 640;
+          const m = {
+            top: 40,
+            right: narrow ? 62 : 72,
+            bottom: 64,
+            left: narrow ? 62 : 80,
+          };
+          const pw = W - m.left - m.right;
+          const ph = narrow ? 230 : 270;
+          const H = m.top + ph + m.bottom;
+
+          const svg = host
+            .append("svg")
+            .attr("viewBox", `0 0 ${W} ${H}`)
+            .attr("role", "img")
+            .attr(
+              "aria-label",
+              "Grafico a barre: speranza di vita alla nascita in Italia nel 2025. " +
+                data
+                  .map(
+                    (d) =>
+                      `${d.genere}: ${f1(d.buona)} anni in buona salute, ${f1(d.cattiva)} non in buona salute, totale ${f1(d.totale)}`,
+                  )
+                  .join(". "),
+            );
+          const g = svg
+            .append("g")
+            .attr("transform", `translate(${m.left},${m.top})`);
+
+          // Scale: asse x SEMPRE da zero (0-90 anni)
+          const x = d3.scaleLinear().domain([0, 90]).range([0, pw]);
+          const y = d3
+            .scaleBand()
+            .domain(data.map((d) => d.genere))
+            .range([0, ph])
+            .paddingInner(0.4)
+            .paddingOuter(0.25);
+
+          // Griglia verticale + asse x
+          g.append("g")
+            .attr("transform", `translate(0,${ph})`)
+            .call(
+              d3
+                .axisBottom(x)
+                .tickValues(d3.range(0, 91, 10))
+                .tickSize(-ph)
+                .tickPadding(8)
+                .tickFormat(d3.format("d")),
+            )
+            .call((a) => {
+              a.select(".domain").attr("stroke", axisCol);
+              a.selectAll(".tick line").attr("stroke", grid);
+              a.selectAll("text")
+                .attr("fill", "#333")
+                .style("font-size", "11px");
+            });
+          g.append("text")
+            .attr("x", pw / 2)
+            .attr("y", ph + 48)
+            .attr("text-anchor", "middle")
+            .attr("fill", TOT_COL)
+            .style("font-size", "13px")
+            .style("font-weight", 600)
+            .text(X_LABEL);
+
+          // Etichetta in alto a destra (testo da definire)
+          // Etichetta sopra graffa e totali, vicina alla prima barra
+          g.append("text")
+            .attr("x", x(d3.min(data, (d) => d.totale)) + 6)
+            .attr("y", y(data[0].genere) - 8)
+            .attr("text-anchor", "start")
+            .attr("fill", TOT_COL)
+            .style("font-size", narrow ? "12px" : "13px")
+            .style("font-weight", 700)
+            .text(RIGHT_LABEL);
+
+          // Barre
+          const dur = animated || reduceMotion ? 0 : 1100;
+          const bars = g
+            .selectAll(".bar")
+            .data(data)
+            .join("g")
+            .attr("class", "bar")
+            .attr("transform", (d) => `translate(0,${y(d.genere)})`);
+
+          // Etichetta del sesso a sinistra
+          bars
+            .append("text")
+            .attr("x", -12)
+            .attr("y", y.bandwidth() / 2)
+            .attr("dy", "0.35em")
+            .attr("text-anchor", "end")
+            .style("font-size", narrow ? "13px" : "14px")
+            .style("font-weight", 700)
+            .text((d) => d.genere);
+
+          // Segmento "buona salute": parte da 0 e cresce
+          const good = bars
+            .append("rect")
+            .attr("class", "seg-buona")
+            .attr("y", 0)
+            .attr("height", y.bandwidth())
+            .attr("x", 0)
+            .attr("width", 0)
+            .attr("fill", COL.buona);
+          // Segmento "non in buona salute": parte da 0 e scorre fino alla sua posizione
+          const bad = bars
+            .append("rect")
+            .attr("class", "seg-cattiva")
+            .attr("y", 0)
+            .attr("height", y.bandwidth())
+            .attr("x", 0)
+            .attr("width", 0)
+            .attr("fill", COL.cattiva);
+
+          const tg = good
+            .transition()
+            .delay((d, i) => i * 150)
+            .duration(dur)
+            .ease(d3.easeCubicOut)
+            .attr("width", (d) => x(d.buona));
+          const tb = bad
+            .transition()
+            .delay((d, i) => i * 150)
+            .duration(dur)
+            .ease(d3.easeCubicOut)
+            .attr("x", (d) => x(d.buona))
+            .attr("width", (d) => x(d.cattiva));
+
+          // Valori dentro le barre (riquadro bianco come nell'esempio) + totale a fine barra: compaiono dopo le barre
+          const bw = narrow ? 46 : 54,
+            bh = 26;
+          const values = bars
+            .append("g")
+            .attr("class", "values")
+            .style("opacity", 0);
+          [
+            ["buona", (d) => x(d.buona / 2)],
+            ["cattiva", (d) => x(d.buona + d.cattiva / 2)],
+          ].forEach(([k, cx]) => {
+            values
+              .append("rect")
+              .attr("x", (d) => cx(d) - bw / 2)
+              .attr("y", y.bandwidth() / 2 - bh / 2)
+              .attr("width", bw)
+              .attr("height", bh)
+              .attr("rx", 3)
+              .attr("fill", "none")
+              .attr("stroke", "#fff")
+              .attr("stroke-width", 1.6);
+            values
+              .append("text")
+              .attr("x", cx)
+              .attr("y", y.bandwidth() / 2)
+              .attr("dy", "0.35em")
+              .attr("text-anchor", "middle")
+              .attr("fill", "#fff")
+              .style("font-size", narrow ? "13px" : "15px")
+              .style("font-weight", 700)
+              .text((d) => f1(d[k]));
+          });
+          // Graffa + totale a fine barra
+          const gw = 5,
+            gr = 5; // larghezza e raggio della graffa
+          values
+            .append("path")
+            .attr("d", (d) => {
+              const bx = x(d.totale) + 6;
+              const y0 = 0,
+                y1 = y.bandwidth(),
+                cy = y.bandwidth() / 2;
+              return `M${bx},${y0}
+            Q${bx + gw},${y0} ${bx + gw},${y0 + gr}
+            L${bx + gw},${cy - gr}
+            Q${bx + gw},${cy} ${bx + 2 * gw},${cy}
+            Q${bx + gw},${cy} ${bx + gw},${cy + gr}
+            L${bx + gw},${y1 - gr}
+            Q${bx + gw},${y1} ${bx},${y1}`;
+            })
+            .attr("fill", "none")
+            .attr("stroke", "#888")
+            .attr("stroke-width", 1.5);
+
+          values
+            .append("text")
+            .attr("x", (d) => x(d.totale) + 6 + 2 * gw + 6)
+            .attr("y", y.bandwidth() / 2)
+            .attr("dy", "0.35em")
+            .attr("fill", "#333")
+            .style("font-size", narrow ? "12px" : "13px")
+            .style("font-weight", 700)
+            .text((d) => f1(d.totale));
+
+          if (dur === 0) {
+            values.style("opacity", 1);
+            good.attr("width", (d) => x(d.buona));
+            bad.attr("x", (d) => x(d.buona)).attr("width", (d) => x(d.cattiva));
+          } else {
+            Promise.all([tg.end(), tb.end()])
+              .then(() => {
+                values.transition().duration(450).style("opacity", 1);
+              })
+              .catch(() => values.style("opacity", 1));
+          }
+          animated = true;
+
+          // ---------- Interazione: evidenzia la barra e mostra il tooltip ----------
+          function highlight(active) {
+            bars
+              .interrupt("hl")
+              .transition("hl")
+              .duration(160)
+              .style("opacity", (d) => (!active || d === active ? 1 : 0.3));
+            bars
+              .selectAll("rect.seg-buona, rect.seg-cattiva")
+              .style("filter", (d) =>
+                active && d === active
+                  ? "drop-shadow(0 0 7px rgba(0,0,0,.30))"
+                  : "none",
+              );
+            bars
+              .select(".seg-buona")
+              .transition("hl")
+              .duration(160)
+              .attr("fill", (d) =>
+                active && d === active
+                  ? d3.color(COL.buona).brighter(0.45)
+                  : COL.buona,
+              );
+            bars
+              .select(".seg-cattiva")
+              .transition("hl")
+              .duration(160)
+              .attr("fill", (d) =>
+                active && d === active
+                  ? d3.color(COL.cattiva).brighter(0.45)
+                  : COL.cattiva,
+              );
+          }
+          function showTip(event, d) {
+            tip
+              .html(
+                `<div class="t-title">${d.genere}</div>` +
+                  `<div><span class="sw" style="background:${COL.buona}"></span>Anni in buona salute: <b>${f1(d.buona)}</b></div>` +
+                  `<div><span class="sw" style="background:${COL.cattiva}"></span>Anni non in buona salute: <b>${f1(d.cattiva)}</b></div>` +
+                  `<div class="tot">Speranza di vita alla nascita: <b>${f1(d.totale)}</b></div>`,
+              )
+              .style("display", "block");
+            const [px, py] = d3.pointer(event, el);
+            const tw = tip.node().offsetWidth,
+              th = tip.node().offsetHeight;
+            const left = Math.max(0, Math.min(px - tw / 2, W - tw));
+            const above = py - th - 14 >= 0; // sopra il cursore; se manca spazio, sotto
+            tip
+              .style("left", left + "px")
+              .style("top", (above ? py - th - 14 : py + 20) + "px");
+          }
+          bars
+            .on("pointerenter", (event, d) => {
+              highlight(d);
+              showTip(event, d);
+            })
+            .on("pointermove", (event, d) => showTip(event, d))
+            .on("pointerleave", () => {
+              highlight(null);
+              tip.style("display", "none");
+            });
+        }
+
+        // Ridisegna se cambia la larghezza (grafico responsivo)
+        let w0 = 0;
+        const run = () => {
+          const nw = el.clientWidth;
+          if (nw !== w0) {
+            w0 = nw;
+            draw();
+          }
+        };
+        run();
+        new ResizeObserver(run).observe(el);
+      })();
+      function sendH() {
+        parent.postMessage(
+          { chartHeight: Math.ceil(document.documentElement.scrollHeight) },
+          "*",
+        );
+      }
+      addEventListener("load", sendH);
+      new ResizeObserver(sendH).observe(document.documentElement);
+      setTimeout(sendH, 300);
+    </script>
+  </body>
+</html>

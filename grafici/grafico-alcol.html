@@ -1,0 +1,467 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>
+      Dal 2014 il consumo di alcol cala tra gli uomini ma sale tra le donne
+    </title>
+    <style>
+      :root {
+        --ink: #222;
+        --muted: #666;
+        --bg: #fff;
+        --f: #d55e00;
+        --m: #0072b2;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font-family:
+          Inter,
+          system-ui,
+          -apple-system,
+          "Segoe UI",
+          Roboto,
+          Helvetica,
+          Arial,
+          sans-serif;
+      }
+      figure {
+        max-width: 960px;
+        margin: 36px auto;
+        padding: 0 16px;
+      }
+      figure h2 {
+        font-size: 1.45rem;
+        line-height: 1.25;
+        margin: 0 0 6px;
+        text-align: center;
+      }
+      figure .sub {
+        margin: 0 0 14px;
+        font-size: 0.95rem;
+        color: var(--muted);
+        text-align: center;
+      }
+      figcaption {
+        margin-top: 12px;
+        font-size: 0.8rem;
+        color: var(--muted);
+        line-height: 1.5;
+        text-align: center;
+      }
+      .legend {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 6px 26px;
+        margin: 0 0 6px;
+        font-size: 0.9rem;
+        font-weight: 600;
+      }
+      .legend .sw-bar {
+        display: inline-block;
+        width: 12px;
+        height: 12px;
+        margin-right: 7px;
+        vertical-align: -1px;
+        background: var(--f);
+      }
+      .legend .sw-line {
+        display: inline-block;
+        width: 22px;
+        height: 0;
+        border-top: 3px solid var(--m);
+        margin-right: 7px;
+        vertical-align: 3px;
+      }
+      .chart svg {
+        display: block;
+        width: 100%;
+        height: auto;
+      }
+      .chart {
+        position: relative;
+      }
+      .tooltip {
+        position: absolute;
+        pointer-events: none;
+        display: none;
+        width: 130px;
+        background: #fff;
+        border: 1px solid #ccc;
+        border-radius: 6px;
+        padding: 14px;
+        text-align: center;
+        box-shadow: 0 3px 10px rgba(0, 0, 0, 0.18);
+        z-index: 5;
+      }
+      .tooltip .t-title {
+        font-weight: 700;
+        font-size: 17px;
+        line-height: 1.2;
+        color: #222;
+      }
+      .tooltip .t-year {
+        font-size: 19px;
+        color: #151515;
+        margin: 4px 0 8px;
+      }
+      .tooltip .t-big {
+        font-size: 28px;
+        font-weight: 400;
+        line-height: 1.2;
+        padding: 4px 0;
+        color: #fff;
+      }
+      @media (max-width: 500px) { .tooltip { width:100px;} }
+    </style>
+  </head>
+  <body>
+    <figure>
+      <h2>
+        Dal 2014 il consumo di alcol cala tra gli uomini ma sale tra le donne
+      </h2>
+      <p class="sub">
+        Consumo di alcol a rischio (tassi standardizzati).
+        Italia, 2014-2025 (%). Donne: barre, scala a sinistra. Uomini: linea,
+        scala a destra.
+      </p>
+
+      <div class="legend">
+        <div style="color: #a84a00">
+          <span class="sw-bar"></span>Donne
+        </div>
+        <div style="color: #005a8c">
+          <span class="sw-line"></span>Uomini
+        </div>
+      </div>
+
+      <div id="chart" class="chart"></div>
+
+      <figcaption>
+        Fonte: elaborazione su dati Istat – Rapporto BES 2026. Dato 2025
+        provvisorio.
+      </figcaption>
+    </figure>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+    <script>
+      (function () {
+        // ---------- Dati (Istat, Rapporto BES 2026; Italia; alcol, tassi standardizzati per 100 persone) ----------
+        const years = d3.range(2014, 2026);
+        const donne = [
+          8.6, 9.4, 9.7, 9.3, 9.5, 9.5, 10.2, 9.2, 9.6, 9.8, 9.7, 9.9,
+        ];
+        const uomini = [
+          23.7, 24.0, 24.0, 24.4, 24.3, 22.3, 23.6, 20.5, 21.8, 21.8, 22.5,
+          22.0,
+        ];
+        const data = years.map((yr, i) => ({
+          year: yr,
+          F: donne[i],
+          M: uomini[i],
+        }));
+
+        // Scale: entrambe partono da zero, con passi piccoli e griglia condivisa (5 intervalli)
+        const LEFT_MAX = 15,
+          LEFT_STEP = 3; // donne: 0, 3, 6, 9, 12, 15
+        const RIGHT_MAX = 25,
+          RIGHT_STEP = 5; // uomini: 0, 5, 10, 15, 20, 25
+
+        const COL = {
+          F: "#D55E00",
+          M: "#0072B2",
+          Ftxt: "#A84A00",
+          Mtxt: "#005A8C",
+        }; // palette sicura per il daltonismo
+        const muted = "#666",
+          grid = "#e3e3e3",
+          axisCol = "#888";
+
+        const loc = d3.formatLocale({
+          decimal: ",",
+          thousands: ".",
+          grouping: [3],
+          currency: ["", "€"],
+        });
+        const f1 = loc.format(".1f");
+
+        const el = document.getElementById("chart");
+        const host = d3.select(el).append("div");
+        const tip = d3.select(el).append("div").attr("class", "tooltip");
+        const fs = loc.format("+.1f"); // +1,3 / −1,7
+
+        function draw() {
+          host.selectAll("*").remove();
+          const W = Math.min(960, el.clientWidth || 960);
+          const narrow = W < 640;
+          const m = {
+            top: 40,
+            right: narrow ? 40 : 52,
+            bottom: 40,
+            left: narrow ? 40 : 52,
+          };
+          const pw = W - m.left - m.right;
+          const ph = narrow ? 330 : 400;
+          const H = m.top + ph + m.bottom;
+
+          const svg = host
+            .append("svg")
+            .attr("viewBox", `0 0 ${W} ${H}`)
+            .attr("role", "img")
+            .attr(
+              "aria-label",
+              "Grafico a barre e linea: consumo di alcol a rischio in Italia, 2014-2025. " +
+                `Donne (barre): da ${f1(donne[0])}% a ${f1(donne[11])}%. Uomini (linea): da ${f1(uomini[0])}% a ${f1(uomini[11])}%.`,
+            );
+          const g = svg
+            .append("g")
+            .attr("transform", `translate(${m.left},${m.top})`);
+
+          const x = d3
+            .scaleBand()
+            .domain(years)
+            .range([0, pw])
+            .paddingInner(0.16)
+            .paddingOuter(0.08);
+          const yL = d3.scaleLinear().domain([0, LEFT_MAX]).range([ph, 0]);
+          const yR = d3.scaleLinear().domain([0, RIGHT_MAX]).range([ph, 0]);
+
+          // Griglia + asse sinistro (donne)
+          const ticksL = d3.range(0, LEFT_MAX + 1, LEFT_STEP),
+            ticksR = d3.range(0, RIGHT_MAX + 1, RIGHT_STEP);
+          g.append("g")
+            .call(
+              d3
+                .axisLeft(yL)
+                .tickValues(ticksL)
+                .tickSize(-pw)
+                .tickPadding(8)
+                .tickFormat((d) => d + "%"),
+            )
+            .call((a) => {
+              a.select(".domain").remove();
+              a.selectAll(".tick line").attr("stroke", grid);
+              a.selectAll("text")
+                .attr("fill", COL.Ftxt)
+                .style("font-size", "11px")
+                .style("font-weight", 600);
+            });
+          // Asse destro (uomini): le tacche coincidono con la griglia
+          g.append("g")
+            .attr("transform", `translate(${pw},0)`)
+            .call(
+              d3
+                .axisRight(yR)
+                .tickValues(ticksR)
+                .tickSize(0)
+                .tickPadding(8)
+                .tickFormat((d) => d + "%"),
+            )
+            .call((a) => {
+              a.select(".domain").remove();
+              a.selectAll("text")
+                .attr("fill", COL.Mtxt)
+                .style("font-size", "11px")
+                .style("font-weight", 600);
+            });
+
+          // Barre: donne
+          g.selectAll("rect.bar")
+            .data(data)
+            .join("rect")
+            .attr("class", "bar")
+            .attr("x", (d) => x(d.year))
+            .attr("width", x.bandwidth())
+            .attr("y", (d) => yL(d.F))
+            .attr("height", (d) => ph - yL(d.F))
+            .attr("fill", COL.F);
+          // Valori delle barre (dentro, in basso)
+          g.selectAll("text.bv")
+            .data(data)
+            .join("text")
+            .attr("class", "bv")
+            .attr("x", (d) => x(d.year) + x.bandwidth() / 2)
+            .attr("y", ph - 12)
+            .attr("text-anchor", "middle")
+            .attr("fill", "#fff")
+            .style("font-size", narrow ? "10px" : "13px")
+            .style("font-weight", 700)
+            .text((d) => f1(d.F) + "%");
+
+          // Linea di base (zero)
+          g.append("line")
+            .attr("x1", 0)
+            .attr("x2", pw)
+            .attr("y1", ph)
+            .attr("y2", ph)
+            .attr("stroke", "#333")
+            .attr("stroke-width", 1.2);
+
+          // Asse x
+          g.append("g")
+            .attr("transform", `translate(0,${ph})`)
+            .call(
+              d3
+                .axisBottom(x)
+                .tickSize(0)
+                .tickPadding(12)
+                .tickFormat((d) => (narrow ? "’" + String(d).slice(2) : d)),
+            )
+            .call((a) => {
+              a.select(".domain").remove();
+              a.selectAll("text")
+                .attr("fill", "#333")
+                .style("font-size", narrow ? "11px" : "13px");
+            });
+
+          // Linea: uomini
+          const cx = (d) => x(d.year) + x.bandwidth() / 2;
+          g.append("path")
+            .datum(data)
+            .attr("fill", "none")
+            .attr("stroke", COL.M)
+            .attr("stroke-width", 3)
+            .attr("stroke-linejoin", "round")
+            .attr("stroke-linecap", "round")
+            .attr(
+              "d",
+              d3
+                .line()
+                .x(cx)
+                .y((d) => yR(d.M)),
+            );
+          g.selectAll("circle.pt")
+            .data(data)
+            .join("circle")
+            .attr("class", "pt")
+            .attr("cx", cx)
+            .attr("cy", (d) => yR(d.M))
+            .attr("r", narrow ? 4 : 5.5)
+            .attr("fill", COL.M)
+            .attr("stroke", "#fff")
+            .attr("stroke-width", 1.5);
+          g.selectAll("text.lv")
+            .data(
+              narrow
+                ? data.filter((d) => [2014, 2017, 2021, 2025].includes(d.year))
+                : data,
+            )
+            .join("text")
+            .attr("class", "lv")
+            .attr("x", cx)
+            .attr("y", (d) => yR(d.M) - (narrow ? 10 : 13))
+            .attr("text-anchor", "middle")
+            .attr("fill", COL.Mtxt)
+            .style("font-size", narrow ? "10px" : "13px")
+            .style("font-weight", 700)
+            .text((d) => f1(d.M) + "%");
+
+          // ---------- Interattività: evidenziazione + vignetta esplicativa ----------
+          g.selectAll("text.bv, text.lv").style("pointer-events", "none");
+          const bars = g.selectAll("rect.bar").style("cursor", "pointer");
+          const pts = g.selectAll("circle.pt");
+          const r0 = narrow ? 4 : 5.5;
+          const hits = g
+            .selectAll("circle.hit")
+            .data(data)
+            .join("circle")
+            .attr("class", "hit")
+            .attr("cx", cx)
+            .attr("cy", (d) => yR(d.M))
+            .attr("r", narrow ? 12 : 14)
+            .attr("fill", "transparent")
+            .style("cursor", "pointer");
+
+          function highlight(d, sex) {
+            bars
+              .interrupt()
+              .transition()
+              .duration(120)
+              .attr("opacity", (b) =>
+                !d || (sex === "F" && b === d) ? 1 : sex === "F" ? 0.45 : 1,
+              )
+              .attr("fill", (b) =>
+                d && sex === "F" && b === d
+                  ? d3.color(COL.F).brighter(0.35)
+                  : COL.F,
+              );
+            pts
+              .interrupt()
+              .transition()
+              .duration(120)
+              .attr("r", (p) => (d && sex === "M" && p === d ? r0 + 3 : r0));
+          }
+          function showTip(event, d, sex) {
+            const isF = sex === "F",
+              v = isF ? d.F : d.M,
+              v0 = isF ? donne[0] : uomini[0];
+            const who = isF ? "donne" : "uomini";
+            const varLine =
+              d.year === years[0]
+                ? "Primo anno della serie: punto di partenza per il confronto."
+                : `Rispetto al ${years[0]}: <b>${fs(v - v0)}</b> punti.`;
+            tip
+              .html(
+                `<div class="t-title">${isF ? "Donne" : "Uomini"} con consumo di alcol a rischio</div>` +
+                  `<div class="t-year">${d.year}</div>` +
+                  `<div class="t-big" style="background:${isF ? COL.F : COL.M}">${f1(v)}%</div>`,
+              )
+              .style("display", "block");   
+            const [px, py] = d3.pointer(event, el);
+            const tw = tip.node().offsetWidth,
+              th = tip.node().offsetHeight;
+            const left = Math.max(0, Math.min(px - tw / 2, W - tw));
+            const above = py - th - 16 >= 0; // sopra il cursore; se manca spazio, sotto
+            tip
+              .style("left", left + "px")
+              .style("top", (above ? py - th - 16 : py + 22) + "px");
+          }
+          function hideTip() {
+            highlight(null);
+            tip.style("display", "none");
+          }
+
+          [
+            [bars, "F"],
+            [hits, "M"],
+          ].forEach(([sel, sex]) => {
+            sel
+              .on("pointerenter", (event, d) => {
+                highlight(d, sex);
+                showTip(event, d, sex);
+              })
+              .on("pointermove", (event, d) => showTip(event, d, sex))
+              .on("pointerleave", (event) => {
+                if (event.pointerType !== "touch") hideTip();
+              });
+          });
+          // Su touch la vignetta resta finché non si tocca altrove
+          svg.on("pointerdown", (event) => {
+            if (!event.target.matches("rect.bar, circle.hit")) hideTip();
+          });
+        }
+
+        let w0 = 0;
+        const run = () => {
+          const nw = el.clientWidth;
+          if (nw !== w0) {
+            w0 = nw;
+            draw();
+          }
+        };
+        run();
+        new ResizeObserver(run).observe(el);
+      })();
+      function sendH() {
+  parent.postMessage({ chartHeight: Math.ceil(document.documentElement.scrollHeight) }, "*");
+}
+addEventListener("load", sendH);
+new ResizeObserver(sendH).observe(document.documentElement);
+setTimeout(sendH, 300);
+    </script>
+  </body>
+</html>

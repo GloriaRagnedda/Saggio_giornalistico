@@ -1,0 +1,409 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Heatmap u.d.s. - Salute</title>
+    <style>
+      body {
+        margin: 0;
+        background: #fff;
+        color: #222;
+        font-family:
+          Inter,
+          system-ui,
+          -apple-system,
+          "Segoe UI",
+          Roboto,
+          Helvetica,
+          Arial,
+          sans-serif;
+      }
+      figure {
+        max-width: 960px;
+        margin: 36px auto;
+        padding: 0 16px;
+      }
+      figure h2 {
+        text-align: center;
+        font-size: 1.4rem;
+        line-height: 1.25;
+        margin: 0 0 6px;
+      }
+      figure .sub {
+        text-align: center;
+        margin: 0 0 14px;
+        font-size: 0.95rem;
+        color: #666;
+      }
+      figcaption {
+        text-align: center;
+        margin-top: 10px;
+        font-size: 0.8rem;
+        color: #666;
+        line-height: 1.5;
+      }
+      .chart svg {
+        display: block;
+        width: 100%;
+        height: auto;
+      }
+    </style>
+  </head>
+  <body>
+    <figure>
+      <h2>
+        Il Mezzogiorno è dietro quasi ovunque, per donne e uomini. Fa eccezione
+        l'alcol
+      </h2>
+      <p class="sub">
+        Quanto ogni macro-area (Nord, Centro, Mezzogiorno) si discosta dalla
+        media italiana, rispetto alle differenze tra le regioni (u.d.s.). Blu:
+        meglio dell'Italia. Giallo: vicino alla media italiana. Rosso: peggio.
+        Italia, 2025 (mortalità evitabile: 2023).
+      </p>
+      <div id="chart-heat" class="chart"></div>
+      <figcaption>
+        Le u.d.s. sono (valore dell'area − valore Italia) / deviazione standard
+        delle 20 regioni, con il segno invertito per gli indicatori in cui meno
+        è meglio (multicronicità, alcol, eccesso di peso, mortalità evitabile).
+        Per multicronicità (75+) il dato regionale per sesso non è disponibile:
+        le celle tratteggiate mostrano il totale. Dato 2025 provvisorio.<br />
+        Fonte: elaborazione su dati Istat, Rapporto BES 2026.
+      </figcaption>
+    </figure>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+    <script>
+      (function () {
+        const loc = d3.formatLocale({
+          decimal: ",",
+          thousands: ".",
+          grouping: [3],
+          currency: ["", "€"],
+        });
+        const fs = loc.format("+.1f");
+        const rows = [
+          {
+            ind: "Speranza di vita",
+            yr: 2025,
+            F: [0.74, 0.45, -1.19],
+            M: [0.73, 0.49, -1.09],
+            T: [0.71, 0.43, -1.29],
+          },
+          {
+            ind: "Anni in buona salute",
+            yr: 2025,
+            F: [0.45, 0.45, -0.87],
+            M: [0.45, 0.3, -0.79],
+            T: [0.44, 0.36, -0.87],
+          },
+          {
+            ind: "Salute mentale",
+            yr: 2025,
+            F: [0.09, -0.09, -0.09],
+            M: [0.07, -0.14, 0.0],
+            T: [0.09, -0.17, 0.0],
+          },
+          {
+            ind: "Multicronicità 75+",
+            yr: 2025,
+            F: null,
+            M: null,
+            T: [0.53, 0.18, -0.91],
+          },
+          {
+            ind: "Alcol",
+            yr: 2025,
+            F: [-0.52, -0.12, 0.81],
+            M: [-0.66, 0.35, 0.73],
+            T: [-0.68, 0.19, 0.8],
+          },
+          {
+            ind: "Eccesso di peso",
+            yr: 2025,
+            F: [0.56, 0.83, -1.25],
+            M: [0.59, 0.68, -1.19],
+            T: [0.56, 0.79, -1.3],
+          },
+          {
+            ind: "Mortalità evitabile",
+            yr: 2023,
+            F: [0.6, 0.22, -1.05],
+            M: [0.68, 0.3, -1.13],
+            T: [0.68, 0.32, -1.11],
+          },
+        ];
+        const areas = ["Nord", "Centro", "Mezzogiorno"];
+        const LIM = 1.5;
+        const color = d3
+          .scaleLinear()
+          .domain([-1, -0.67, -0.33, 0, 0.5, 1])
+          .range([
+            "#2A4BA0",
+            "#4DA6D8",
+            "#8BCF7A",
+            "#F7E65A",
+            "#F58A2C",
+            "#C8102E",
+          ])
+          .interpolate(d3.interpolateRgb)
+          .clamp(true);
+        const col = (v) => color(-v / LIM);
+        const txt = (v) => (Math.abs(v / LIM) > 0.62 ? "#fff" : "#222");
+        const C = { F: "#D55E00", M: "#0072B2", muted: "#666" };
+        const el = document.getElementById("chart-heat");
+        const host = d3.select(el).append("div");
+
+        function draw() {
+          host.selectAll("*").remove();
+          const W = Math.min(960, el.clientWidth || 960),
+            narrow = W < 640;
+          const left = narrow ? 112 : 190,
+            top = narrow ? 70 : 76,
+            cellH = narrow ? 42 : 46,
+            gapG = narrow ? 10 : 18;
+          const cw = (W - left - gapG - 4) / 6;
+          const H = top + rows.length * cellH + 78;
+          const svg = host
+            .append("svg")
+            .attr("viewBox", `0 0 ${W} ${H}`)
+            .attr("role", "img")
+            .attr(
+              "aria-label",
+              "Heatmap: distanza dalla media italiana per area e sesso, indicatori di salute",
+            );
+          const gx = (g, j) => left + g * (3 * cw + gapG) + j * cw;
+
+          [
+            ["Donne", "#333"],
+            ["Uomini", "#333"],
+          ].forEach(([n, c], g) => {
+            svg
+              .append("text")
+              .attr("class", "hl hg" + g)
+              .attr("x", gx(g, 0) + 1.5 * cw)
+              .attr("y", 20)
+              .attr("text-anchor", "middle")
+              .attr("fill", c)
+              .style("font-size", narrow ? "13px" : "15px")
+              .style("font-weight", 700)
+              .text(n);
+            svg
+              .append("line")
+              .attr("class", "hl hg" + g)
+              .attr("x1", gx(g, 0) + 2)
+              .attr("x2", gx(g, 3) - 2)
+              .attr("y1", 28)
+              .attr("y2", 28)
+              .attr("stroke", c)
+              .attr("stroke-width", 2);
+            areas.forEach((a, j) =>
+              svg
+                .append("text")
+                .attr("class", "hl ha" + g + "-" + j)
+                .attr("x", gx(g, j) + cw / 2)
+                .attr("y", 48)
+                .attr("text-anchor", "middle")
+                .attr("fill", 'black')
+                .style("font-size", narrow ? "10px" : "12px")
+                .text(narrow && a === "Mezzogiorno" ? "Mezzog." : a),
+            );
+          });
+
+          const defs = svg.append("defs");
+          defs
+            .append("pattern")
+            .attr("id", "hatch")
+            .attr("width", 6)
+            .attr("height", 6)
+            .attr("patternUnits", "userSpaceOnUse")
+            .attr("patternTransform", "rotate(45)")
+            .append("line")
+            .attr("x1", 0)
+            .attr("y1", 0)
+            .attr("x2", 0)
+            .attr("y2", 6)
+            .attr("stroke", "rgba(255,255,255,.35)")
+            .attr("stroke-width", 2);
+
+          rows.forEach((r, i) => {
+            const y = top + i * cellH;
+            const lab = svg
+              .append("text")
+              .attr("class", "hl hr" + i)
+              .attr("x", left - 10)
+              .attr("y", y + cellH / 2)
+              .attr("dy", "0.35em")
+              .attr("text-anchor", "end")
+              .style("font-size", narrow ? "11px" : "13px")
+              .style("font-weight", 600)
+              .attr("fill", "#333");
+            lab.text(r.ind + (r.yr !== 2025 ? " (" + r.yr + ")" : ""));
+            [
+              ["F", 0],
+              ["M", 1],
+            ].forEach(([k, g]) => {
+              const vals = r[k] || r.T,
+                fallback = !r[k];
+              areas.forEach((a, j) => {
+                const v = vals[j],
+                  x = gx(g, j);
+                const gcell = svg
+                  .append("g")
+                  .attr("class", "cell")
+                  .datum({ i, g, j });
+                gcell
+                  .append("rect")
+                  .attr("x", x + 1)
+                  .attr("y", y + 1)
+                  .attr("width", cw - 2)
+                  .attr("height", cellH - 2)
+                  .attr("rx", 3)
+                  .attr("fill", col(v));
+                if (fallback)
+                  gcell
+                    .append("rect")
+                    .attr("x", x + 1)
+                    .attr("y", y + 1)
+                    .attr("width", cw - 2)
+                    .attr("height", cellH - 2)
+                    .attr("rx", 3)
+                    .attr("fill", "url(#hatch)");
+                gcell
+                  .append("text")
+                  .attr("x", x + cw / 2)
+                  .attr("y", y + cellH / 2)
+                  .attr("dy", "0.35em")
+                  .attr("text-anchor", "middle")
+                  .attr("fill", txt(v))
+                  .style("font-size", narrow ? "11px" : "13px")
+                  .style("font-weight", 700)
+                  .text(fs(v).replace("-", "−"));
+                gcell
+                  .append("title")
+                  .text(
+                    `${r.ind} - ${k === "F" ? "Donne" : "Uomini"} - ${a}: ${fs(v)} u.d.s.${fallback ? " (totale)" : ""}`,
+                  );
+              });
+            });
+          });
+
+          const ly = top + rows.length * cellH + 26,
+            lw = Math.min(300, W - 2 * left > 0 ? 300 : W - 40),
+            lx = (W - lw) / 2;
+          const grad = defs.append("linearGradient").attr("id", "lg");
+          d3.range(0, 1.01, 0.1).forEach((t) =>
+            grad
+              .append("stop")
+              .attr("offset", t * 100 + "%")
+              .attr("stop-color", col((t * 2 - 1) * LIM)),
+          );
+          svg
+            .append("rect")
+            .attr("x", lx)
+            .attr("y", ly)
+            .attr("width", lw)
+            .attr("height", 12)
+            .attr("fill", "url(#lg)");
+          const DIM = 0.25;
+
+          function focus(d) {
+            const keep = ["hr" + d.i, "ha" + d.g + "-" + d.j, "hg" + d.g];
+            svg.selectAll(".cell").each(function (c) {
+              const on = c.i === d.i && c.g === d.g && c.j === d.j;
+              d3.select(this)
+                .transition()
+                .duration(150)
+                .attr("opacity", on ? 1 : DIM);
+              d3.select(this)
+                .selectAll("rect")
+                .attr("stroke", on ? "#222" : null)
+                .attr("stroke-width", on ? 2 : null);
+            });
+            svg.selectAll(".hl").each(function () {
+              const on = keep.some((k) => this.classList.contains(k));
+              d3.select(this)
+                .transition()
+                .duration(150)
+                .attr("opacity", on ? 1 : DIM);
+            });
+          }
+
+          function reset() {
+            svg
+              .selectAll(".cell, .hl")
+              .transition()
+              .duration(150)
+              .attr("opacity", 1);
+            svg
+              .selectAll(".cell rect")
+              .attr("stroke", null)
+              .attr("stroke-width", null);
+          }
+
+          svg
+            .selectAll(".cell")
+            .on("pointerenter", (e, d) => focus(d))
+            .on("pointerdown", (e, d) => focus(d));
+          svg.on("pointerleave", reset);
+          const legendLabel = (x, anchor, l1, l2, fill) => {
+            const t = svg
+              .append("text")
+              .attr("x", x)
+              .attr("y", ly + 28)
+              .attr("text-anchor", anchor)
+              .style("font-size", "11px");
+            t.append("tspan")
+              .attr("x", x)
+              .attr("fill", fill)
+              .style("font-weight", 700)
+              .text(l1);
+            t.append("tspan")
+              .attr("x", x)
+              .attr("dy", "1.25em")
+              .attr("fill", C.muted)
+              .text(l2);
+          };
+          legendLabel(
+            lx,
+            "start",
+            "Peggio dell'Italia",
+            "(u.d.s. negative)",
+            "#C8102E",
+          );
+          legendLabel(
+            lx + lw / 2,
+            "middle",
+            "Come l'Italia",
+            "(u.d.s. = 0)",
+            "#8a7a00",
+          );
+          legendLabel(
+            lx + lw,
+            "end",
+            "Meglio dell'Italia",
+            "(u.d.s. positive)",
+            "#2A4BA0",
+          );
+        }
+        let w = 0;
+        const run = () => {
+          const nw = el.clientWidth;
+          if (nw !== w) {
+            w = nw;
+            draw();
+          }
+        };
+        run();
+        new ResizeObserver(run).observe(el);
+      })();
+      function sendH() {
+  parent.postMessage({ chartHeight: Math.ceil(document.documentElement.scrollHeight) }, "*");
+}
+addEventListener("load", sendH);
+new ResizeObserver(sendH).observe(document.documentElement);
+setTimeout(sendH, 300);
+    </script>
+  </body>
+</html>

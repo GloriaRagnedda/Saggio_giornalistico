@@ -1,0 +1,417 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Italia e UE27: rapporti</title>
+    <style>
+      body {
+        margin: 0;
+        background: #fff;
+        color: #222;
+        font-family:
+          Inter,
+          system-ui,
+          -apple-system,
+          "Segoe UI",
+          Roboto,
+          Helvetica,
+          Arial,
+          sans-serif;
+      }
+      figure {
+        max-width: 960px;
+        margin: 36px auto;
+        padding: 0 16px;
+      }
+      figure h2 {
+        text-align: center;
+        font-size: 1.4rem;
+        line-height: 1.25;
+        margin: 0 0 6px;
+      }
+      figure .sub {
+        text-align: center;
+        margin: 0 0 14px;
+        font-size: 0.95rem;
+        color: #333;
+      }
+      figcaption {
+        text-align: center;
+        margin-top: 10px;
+        font-size: 0.8rem;
+        color: #333;
+        line-height: 1.5;
+      }
+      .chart svg {
+        display: block;
+        width: 100%;
+        height: auto;
+      }
+    </style>
+  </head>
+  <body>
+    <figure>
+      <h2>
+        Rispetto all'Europa, longevità in linea e vantaggio su anni in buona salute e mortalità
+        evitabile 
+      </h2>
+      <p class="sub">
+        Rapporto tra il valore dell'Italia e quello dell'UE27, 2024. Parità tra
+        0,95 e 1,05. Svantaggio per l'Italia sotto 0,95. Vantaggio oltre 1,05.
+      </p>
+      <div id="chart-ue" class="chart"></div>
+      <figcaption>
+        Per la speranza di vita alla nascita, uomini e totale coincidono a
+        1,03. Per anni in buona salute e mortalità evitabile il
+        confronto europeo è disponibile solo per il totale della popolazione.
+          Per la mortalità evitabile il rapporto è calcolato al contrario, perché un valore più basso indica una situazione migliore.
+        <br />
+        Fonte: Istat, Rapporto BES 2026
+      </figcaption>
+    </figure>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+    <script>
+      (function () {
+        const loc = d3.formatLocale({
+          decimal: ",",
+          thousands: ".",
+          grouping: [3],
+          currency: ["", "€"],
+        });
+        const f2 = loc.format(".2f");
+        const f1 = loc.format(".1f");
+
+        const rows = [
+          {
+            name: "Speranza di vita alla nascita",
+            pts: [
+              { l: "Donne", v: 1.02, c: "#D55E00" },
+              { l: "Uomini", v: 1.03, c: "#0072B2" },
+              { l: "Totale", v: 1.03, c: "#222" },
+            ],
+          },
+          {
+            name: "Anni in buona salute",
+            pts: [{ l: "Totale", v: 1.13, c: "#222" }],
+          },
+          {
+            name: "Mortalità evitabile",
+            pts: [{ l: "Totale", v: 1.49, c: "#222" }],
+          },
+        ];
+
+        const R = 7;
+
+        const LO = 0.95,
+          HI = 1.05;
+        const bands = [
+          { name: "Svantaggio", from: 0.8, to: LO, fill: "#F3D3D6" },
+          { name: "Parità", from: LO, to: HI, fill: "#FBF5C8" },
+          { name: "Vantaggio", from: HI, to: 1.6, fill: "#D6E0F2" },
+        ];
+
+        const el = document.getElementById("chart-ue");
+        const host = d3.select(el).append("div");
+
+        function draw() {
+          host.selectAll("svg").remove();
+          const W = Math.min(960, el.clientWidth || 960);
+          const narrow = W < 640;
+
+          const left = narrow ? 130 : 200,
+            right = 16,
+            top = 57,
+            bottom = 40,
+            rowH = 56;
+          const pw = W - left - right;
+          const plotH = rows.length * rowH;
+          const H = top + plotH + bottom;
+
+          const svg = host
+            .append("svg")
+            .attr("viewBox", `0 0 ${W} ${H}`)
+            .attr("role", "img")
+            .attr(
+              "aria-label",
+              "Rapporto Italia su UE27 per speranza di vita, anni in buona salute e mortalità evitabile",
+            );
+          const x = d3
+            .scaleLinear()
+            .domain([0.8, 1.6])
+            .range([left, left + pw]);
+
+          // Fasce
+          bands.forEach((b) => {
+            svg
+              .append("rect")
+              .attr("x", x(b.from))
+              .attr("width", x(b.to) - x(b.from))
+              .attr("y", top - 18)
+              .attr("height", plotH + 18)
+              .attr("fill", b.fill);
+            svg
+              .append("text")
+              .attr("x", (x(b.from) + x(b.to)) / 2)
+              .attr("y", top - 28)
+              .attr("text-anchor", "middle")
+              .attr("fill", "#333")
+              .style("font-size", narrow ? "11px" : "12px")
+              .style("font-weight", 700)
+              .text(b.name);
+          });
+
+          // Linea di parità (rapporto = 1)
+          svg
+            .append("line")
+            .attr("x1", x(1))
+            .attr("x2", x(1))
+            .attr("y1", top - 18)
+            .attr("y2", top + plotH)
+            .attr("stroke", "#888")
+            .attr("stroke-dasharray", "3 3");
+
+          // Asse x
+          svg
+            .append("g")
+            .attr("transform", `translate(0,${top + plotH})`)
+            .call(
+              d3
+                .axisBottom(x)
+                .tickValues(d3.range(0.8, 1.61, 0.1))
+                .tickFormat((d) => f1(d))
+                .tickSize(4),
+            )
+            .call((a) => {
+              a.select(".domain").attr("stroke", "#888");
+              a.selectAll("text")
+                .attr("fill", "#555")
+                .style("font-size", "11px");
+            });
+
+          // FASE 1: righe che crescono
+          const stems = [];
+          rows.forEach((r, i) => {
+            const cy = top + i * rowH + rowH / 2 - 2;
+            const maxV = d3.max(r.pts, (p) => p.v);
+
+            svg
+              .append("text")
+              .attr("x", left - 12)
+              .attr("y", cy)
+              .attr("dy", "0.35em")
+              .attr("text-anchor", "end")
+              .attr("fill", "#222")
+              .style("font-size", narrow ? "11px" : "14px")
+              .style("font-weight", 700)
+              .text(r.name);
+
+            const stem = svg
+              .append("line")
+              .attr("x1", x(1))
+              .attr("x2", x(1))
+              .attr("y1", cy)
+              .attr("y2", cy)
+              .attr("stroke", "#222")
+              .attr("stroke-opacity", 0.5)
+              .attr("stroke-width", 2);
+
+            stems.push({ stem, maxV, delay: i * 200 });
+          });
+
+          stems.forEach((s) => {
+            s.stem
+              .transition()
+              .duration(600)
+              .delay(s.delay)
+              .attr("x2", x(s.maxV));
+          });
+
+          // FASE 2: pallini
+
+          // FASE 2: pallini interattivi con tooltip
+          const dotStart = 3 * 200 + 600;
+          let dotIndex = 0;
+
+          rows.forEach((r, i) => {
+            r.pts.forEach((p) => {
+              const cy = top + i * rowH + rowH / 2 - 2;
+              const cx = x(p.v);
+
+              const g = svg.append("g").style("cursor", "pointer");
+
+              // Pallino
+              const circle = g
+                .append("circle")
+                .attr("cx", cx)
+                .attr("cy", cy)
+                .attr("r", R)
+                .attr("fill", p.c)
+                .attr("stroke", "#fff")
+                .attr("stroke-width", 1.5)
+                .attr("opacity", 0)
+                .style("filter", "none");
+
+              circle
+                .transition()
+                .duration(250)
+                .delay(dotStart + dotIndex * 120)
+                .attr("opacity", 1);
+
+              // Tooltip
+              const tooltip = svg
+                .append("g")
+                .style("opacity", 0)
+                .style("pointer-events", "none");
+
+              const tooltipText = tooltip
+                .append("text")
+                .attr("text-anchor", "middle")
+                .style("font-family", "Inter, sans-serif")
+                .style("font-size", narrow ? "11px" : "12px")
+                .style("font-weight", 600)
+                .attr("fill", "#222");
+const note =
+  r.name === "Speranza di vita alla nascita"
+    ? (p.l === "Donne"
+        ? "Italia: 1,6 anni in più dell'UE27"
+        : p.l === "Uomini"
+        ? "Italia: 2,7 anni in più dell'UE27"
+        : "Italia: 2,2 anni in più dell'UE27")
+    : r.name === "Anni in buona salute"
+    ? "Italia: 8,2 anni in più dell'UE27"
+    : "Italia: mortalità più bassa del 33% circa";
+              const same = r.pts.length > 1 && p.l !== "Donne";
+
+              const sexLabel = same ? "Uomini e Totale" : p.l;
+              tooltipText
+                .append("tspan")
+                .attr("x", 0)
+                .attr("dy", 0)
+                .style("font-weight", 700)
+                .text(r.name);
+
+              tooltipText
+                .append("tspan")
+                .attr("x", 0)
+                .attr("dy", "1.5em")
+                .style("font-weight", 400)
+                .attr("fill", "#666")
+                .text(`${sexLabel} · rapporto ${f2(p.v)}`);
+
+              tooltipText
+                .append("tspan")
+                .attr("x", 0)
+                .attr("dy", "1.5em")
+                .style("font-weight", 400)
+                .attr("fill", "#666")
+                .text(note);
+
+              // Dimensioni e posizione del tooltip
+              const bbox = tooltipText.node().getBBox();
+              const padX = 10;
+              const padY = 8;
+
+              tooltip
+                .insert("rect", "text")
+                .attr("x", bbox.x - padX)
+                .attr("y", bbox.y - padY)
+                .attr("width", bbox.width + padX * 2)
+                .attr("height", bbox.height + padY * 2)
+                .attr("rx", 5)
+                .attr("fill", "#fff")
+                .attr("stroke", "#ddd")
+                .attr("stroke-width", 1)
+                .style("filter", "drop-shadow(0 2px 5px rgba(0,0,0,0.12))");
+
+              // Posizione sopra il pallino
+              const tooltipY = cy - 5 - bbox.height - padY * 2;
+
+              tooltip.attr("transform", `translate(${cx},${tooltipY})`);
+
+              // Interazione hover
+              circle
+                .on("mouseenter", function () {
+                  d3.select(this)
+                    .interrupt()
+                    .transition()
+                    .duration(180)
+                    .attr("r", R + 2)
+                    .style("filter", "drop-shadow(0 0 5px rgba(0,0,0,0.35))");
+                  tooltip.raise();
+                  tooltip
+                    .interrupt()
+                    .transition()
+                    .duration(180)
+                    .style("opacity", 1);
+                })
+                .on("mouseleave", function () {
+                  d3.select(this)
+                    .interrupt()
+                    .transition()
+                    .duration(180)
+                    .attr("r", R)
+                    .style("filter", "none");
+
+                  tooltip
+                    .interrupt()
+                    .transition()
+                    .duration(150)
+                    .style("opacity", 0);
+                });
+
+              dotIndex++;
+            });
+          });
+
+          // FASE 3: etichette con i valori
+          // FASE 3: etichette con i valori
+          const labelStart = dotStart + dotIndex * 120 + 150;
+          rows.forEach((r, i) => {
+            const cy = top + i * rowH + rowH / 2 - 2;
+            const maxV = d3.max(r.pts, (p) => p.v);
+
+            const t = svg
+              .append("text")
+              .attr("x", x(maxV) + R + 8)
+              .attr("y", cy)
+              .attr("dy", "0.35em")
+              .style("font-size", narrow ? "11px" : "14px")
+              .style("font-weight", 700)
+              .style("opacity", 0);
+
+            t.transition()
+              .duration(300)
+              .delay(labelStart + i * 150)
+              .style("opacity", 1);
+
+            if (r.pts.length > 1) {
+              t.append("tspan").attr("fill", "#D55E00").text("1,02");
+              t.append("tspan").attr("fill", "#222").text(" · 1,03");
+            } else {
+              t.attr("fill", r.pts[0].c).text(f2(r.pts[0].v));
+            }
+          });
+        }
+        let w = 0;
+        const run = () => {
+          const nw = el.clientWidth;
+          if (nw !== w) {
+            w = nw;
+            draw();
+          }
+        };
+
+        run();
+        new ResizeObserver(run).observe(el);
+      })();
+      function sendH() {
+  parent.postMessage({ chartHeight: Math.ceil(document.documentElement.scrollHeight) }, "*");
+}
+addEventListener("load", sendH);
+new ResizeObserver(sendH).observe(document.documentElement);
+setTimeout(sendH, 300);
+    </script>
+  </body>
+</html>
