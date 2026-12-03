@@ -43,10 +43,66 @@
         color: #666;
         line-height: 1.5;
       }
+      .chart {
+        position: relative;
+      }
       .chart svg {
         display: block;
         width: 100%;
         height: auto;
+      }
+      .tooltip {
+        position: absolute;
+        pointer-events: none;
+        display: none;
+        z-index: 5;
+        max-width: 240px;
+        padding: 10px 14px 11px;
+        background: #fff;
+        border: 1px solid #ccc;
+        border-radius: 8px;
+        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2);
+        text-align: left;
+        font-size: 0.82rem;
+        line-height: 1.45;
+      }
+      .tooltip .t-gen {
+        font-size: 0.72rem;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+      }
+      .tooltip .t-ind {
+        font-size: 0.95rem;
+        font-weight: 700;
+        margin: 1px 0 1px;
+      }
+      .tooltip .t-area {
+        color: #555;
+      }
+      .tooltip .t-val {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 8px;
+        padding-top: 8px;
+        border-top: 1px solid #e3e3e3;
+        font-size: 0.85rem;
+      }
+      .tooltip .t-val .sw {
+        flex: none;
+        width: 14px;
+        height: 14px;
+        border-radius: 3px;
+        border: 1px solid rgba(0, 0, 0, 0.2);
+      }
+      .tooltip .t-val b {
+        font-size: 1.15rem;
+      }
+      .tooltip .t-note {
+        margin-top: 6px;
+        font-size: 0.75rem;
+        color: #666;
       }
     </style>
   </head>
@@ -67,7 +123,7 @@
         Le u.d.s. sono (valore dell'area − valore Italia) / deviazione standard
         delle 20 regioni, con il segno invertito per gli indicatori in cui meno
         è meglio (multicronicità, alcol, eccesso di peso, mortalità evitabile).
-        Per multicronicità (75+) il dato regionale per sesso non è disponibile:
+        Per <i>multicronicità (75+)</i> il dato regionale per sesso non è disponibile:
         le celle tratteggiate mostrano il totale. Dato 2025 provvisorio.<br />
         Fonte: elaborazione su dati Istat, Rapporto BES 2026.
       </figcaption>
@@ -154,6 +210,7 @@
         const C = { F: "#D55E00", M: "#0072B2", muted: "#666" };
         const el = document.getElementById("chart-heat");
         const host = d3.select(el).append("div");
+        const tip = d3.select(el).append("div").attr("class", "tooltip");
 
         function draw() {
           host.selectAll("*").remove();
@@ -205,7 +262,7 @@
                 .attr("x", gx(g, j) + cw / 2)
                 .attr("y", 48)
                 .attr("text-anchor", "middle")
-                .attr("fill", 'black')
+                .attr("fill", "black")
                 .style("font-size", narrow ? "10px" : "12px")
                 .text(narrow && a === "Mezzogiorno" ? "Mezzog." : a),
             );
@@ -280,11 +337,7 @@
                   .style("font-size", narrow ? "11px" : "13px")
                   .style("font-weight", 700)
                   .text(fs(v).replace("-", "−"));
-                gcell
-                  .append("title")
-                  .text(
-                    `${r.ind} - ${k === "F" ? "Donne" : "Uomini"} - ${a}: ${fs(v)} u.d.s.${fallback ? " (totale)" : ""}`,
-                  );
+                // (rimosso il <title> nativo: la nota è ora la vignetta personalizzata)
               });
             });
           });
@@ -342,11 +395,60 @@
               .attr("stroke-width", null);
           }
 
+          // ---------- Nota in mouseover: genere, indicatore, macroarea, valore ----------
+          function showTip(event, d) {
+            const r = rows[d.i],
+              k = d.g === 0 ? "F" : "M",
+              fallback = !r[k],
+              v = (r[k] || r.T)[d.j];
+            const sexCol = k === "F" ? "#A84A00" : "#005A8C";
+const head = fallback
+  ? "Totale"
+  : k === "F" ? "Donne" : "Uomini";
+
+tip
+  .html(
+    `<div class="t-gen" style="color:${sexCol}">${head}</div>` +
+      `<div class="t-ind">${r.ind}${r.yr !== 2025 ? " (" + r.yr + ")" : ""}</div>` +
+      `<div class="t-area">${areas[d.j]}</div>` +
+      `<div class="t-val"><span class="sw" style="background:${col(v)}"></span><span><b>${fs(v).replace("-", "−")}</b> u.d.s.</span></div>` +
+      (fallback
+        ? `<div class="t-note">Dato regionale per sesso non disponibile</div>`
+        : ""),
+  )
+  .style("display", "block");
+            const [px, py] = d3.pointer(event, el);
+            const tw = tip.node().offsetWidth,
+              th = tip.node().offsetHeight;
+            const lft = Math.max(0, Math.min(px - tw / 2, W - tw));
+            const above = py - th - 16 >= 0; // sopra il cursore; se manca spazio, sotto
+            tip
+              .style("left", lft + "px")
+              .style("top", (above ? py - th - 16 : py + 22) + "px");
+          }
+          function hideAll() {
+            reset();
+            tip.style("display", "none");
+          }
+
           svg
             .selectAll(".cell")
-            .on("pointerenter", (e, d) => focus(d))
-            .on("pointerdown", (e, d) => focus(d));
-          svg.on("pointerleave", reset);
+            .on("pointerenter", (e, d) => {
+              focus(d);
+              showTip(e, d);
+            })
+            .on("pointermove", (e, d) => showTip(e, d))
+            .on("pointerdown", (e, d) => {
+              focus(d);
+              showTip(e, d);
+            });
+          // Su touch la nota resta finché non si tocca altrove
+          svg.on("pointerleave", (e) => {
+            if (e.pointerType !== "touch") hideAll();
+          });
+          svg.on("pointerdown", (e) => {
+            if (!e.target.closest(".cell")) hideAll();
+          });
           const legendLabel = (x, anchor, l1, l2, fill) => {
             const t = svg
               .append("text")
@@ -399,11 +501,14 @@
         new ResizeObserver(run).observe(el);
       })();
       function sendH() {
-  parent.postMessage({ chartHeight: Math.ceil(document.documentElement.scrollHeight) }, "*");
-}
-addEventListener("load", sendH);
-new ResizeObserver(sendH).observe(document.documentElement);
-setTimeout(sendH, 300);
+        parent.postMessage(
+          { chartHeight: Math.ceil(document.documentElement.scrollHeight) },
+          "*",
+        );
+      }
+      addEventListener("load", sendH);
+      new ResizeObserver(sendH).observe(document.documentElement);
+      setTimeout(sendH, 300);
     </script>
   </body>
 </html>
